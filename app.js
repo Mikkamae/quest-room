@@ -166,13 +166,11 @@ function fsel(key, label, opts, cur, attr) {
     }).join("") + '</div></div>';
 }
 /* ---------- profile and badges ---------- */
-var BADGE_IC = { first: "👣", ten: "🔥", fifty: "🌟", days7: "🌙", lv5: "🎖️", mission: "🏆", reward: "🎁", wide: "🌈",
-  wk1: "💧", wk10: "💪", wkweek: "📅", wk30: "🦾", ig1: "👋", ig5: "🌿", ig10: "🎓", fr1: "🥐", fr5: "🗼", fr10: "🇫🇷", jpk: "🗾" };
 function prof() { if (!S.profile || typeof S.profile !== "object") S.profile = {}; return S.profile; }
 function myName() { var n = (prof().name || "").trim(); return n || "Mae"; }
-function myBadges() {
+function myBadges() { // the Achievements list on Me (unchanged rules)
   var a = G.achievements(S), topLv = Math.max.apply(null, lvls());
-  a.forEach(function (x) { if (x.id === "lv5") { x.desc = "Reach level 5 in any of your 3 levels"; x.got = topLv >= 5; } x.ic = BADGE_IC[x.id] || "🏅"; });
+  a.forEach(function (x) { if (x.id === "lv5") { x.desc = "Reach level 5 in any of your 3 levels"; x.got = topLv >= 5; } });
   return a;
 }
 function avatarHtml(size) {
@@ -180,15 +178,66 @@ function avatarHtml(size) {
   if (a && /^data:image\/(jpeg|png|webp);base64,/.test(a)) return '<img class="ava" src="' + a + '" alt="" width="' + size + '" height="' + size + '">';
   return "";
 }
-/* New badges get a toast once. The first time this runs, badges you already have are marked as seen quietly. */
+
+/* ---------- milestone badges ----------
+   A separate system from Achievements. Each badge has tiers (Bronze to Diamond) and is
+   worked out only from your real history, so it can never be faked or lost by a missed day. */
+var TIERS = [["Bronze", "#c98a5a"], ["Silver", "#b9c3cf"], ["Gold", "#f2b45a"], ["Platinum", "#7fd0c9"], ["Diamond", "#b7a2e6"]];
+var MILESTONES = [
+  { id: "nights", name: "Show up", unit: "nights played", at: [7, 30, 60, 100, 200], icon: "M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" },
+  { id: "quests", name: "Quester", unit: "quests finished", at: [10, 50, 100, 250, 500], icon: "M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z" },
+  { id: "outreach", name: "Outreach", unit: "brands pitched", at: [10, 25, 70, 150, 300], icon: "M22 2L11 13M22 2l-7 20-4-9-9-4z" },
+  { id: "clients", name: "Clients", unit: "clients won", at: [1, 3, 5, 10, 20], icon: "M3 8h18v11H3zM8 8V5h8v3M3 13h18" },
+  { id: "main", name: "Main quest", unit: "bosses beaten", at: [1, 2, 3], names: ["Level 1 clear", "Level 2 clear", "Final boss"], icon: "M5 21V4M5 4h12l-2.5 4L17 12H5" },
+  { id: "strength", name: "Strength", unit: "workouts", at: [10, 30, 60, 100, 150], icon: "M6 7v10M3 9v6M18 7v10M21 9v6M6 12h12" },
+  { id: "tongues", name: "Languages", unit: "lessons", at: [10, 30, 60, 100, 150], icon: "M4 5h16v10H9l-5 4z" },
+  { id: "rank", name: "Rank", unit: "highest level", at: [5, 10, 15, 20, 30], names: ["Rank D", "Rank C", "Rank B", "Rank A", "Rank S"], icon: "M3 8l4 4 5-7 5 7 4-4-2 11H5z" }
+];
+function milestoneCounts() {
+  var xp = {}, firstDay = {};
+  S.ledger.forEach(function (e) { if (e.t !== "xp") return; xp[e.k] = (xp[e.k] || 0) + e.a; if (e.a > 0 && !firstDay[e.k]) firstDay[e.k] = G.dkey(new Date(e.at)); });
+  var keys = Object.keys(xp).filter(function (k) { return xp[k] > 0; }), nights = {}, c = { quests: 0, strength: 0, tongues: 0 };
+  keys.forEach(function (k) {
+    nights[firstDay[k]] = 1;
+    if (k.indexOf("quest:pitch:") === 0) return;
+    if (k.indexOf("quest:") === 0) c.quests++; else if (k.indexOf("workout:") === 0) c.strength++; else if (k.indexOf("lesson:") === 0) c.tongues++;
+  });
+  var list = pitches(), main = S.missions.find(function (m) { return /first paid beauty client/i.test(m.title); });
+  c.nights = Object.keys(nights).length;
+  c.outreach = list.filter(function (p) { return p.pitchedAt; }).length;
+  c.clients = list.filter(function (p) { return p.status === "won"; }).length;
+  c.main = main ? S.quests.filter(function (q) { return q.mission === main.id && /boss/i.test(q.title) && (xp["quest:" + q.id] || 0) > 0; }).length : 0;
+  c.rank = Math.max.apply(null, lvls());
+  return c;
+}
+function milestones() {
+  var c = milestoneCounts();
+  return MILESTONES.map(function (m) {
+    var n = c[m.id] || 0, t = -1; m.at.forEach(function (v, i) { if (n >= v) t = i; });
+    var tierName = function (i) { return m.names ? m.names[i] : TIERS[i][0]; };
+    return { m: m, n: n, tier: t, label: t >= 0 ? tierName(t) : "", color: t >= 0 ? TIERS[m.names && m.id === "main" ? [0, 2, 4][t] : t][1] : "",
+      next: t + 1 < m.at.length ? { at: m.at[t + 1], label: tierName(t + 1) } : null };
+  });
+}
+function medal(b, size) {
+  var on = b.tier >= 0, col = on ? b.color : "var(--line)";
+  return '<svg class="medal' + (on ? "" : " off") + '" width="' + size + '" height="' + size + '" viewBox="0 0 40 40" aria-hidden="true">' +
+    '<circle cx="20" cy="20" r="18.5" fill="' + col + '"/><circle cx="20" cy="20" r="14.5" fill="' + (on ? "#241a29" : "var(--card)") + '"/>' +
+    '<g transform="translate(10 10) scale(.8333)" fill="none" stroke="' + (on ? col : "var(--muted)") + '" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="' + b.m.icon + '"/></g></svg>';
+}
+function badgeTitle(b) { return b.m.name + (b.m.names ? ": " : " · ") + b.label + " (" + b.n + " " + b.m.unit + ")"; }
+/* A new tier gets a toast once. The first time this runs, tiers you already have are marked as seen quietly. */
 function checkBadges() {
-  var p = prof(), got = myBadges().filter(function (x) { return x.got; });
-  if (!Array.isArray(p.badgesSeen)) { p.badgesSeen = got.map(function (x) { return x.id; }); return; }
-  var fresh = got.filter(function (x) { return p.badgesSeen.indexOf(x.id) < 0; });
+  var p = prof(), got = [];
+  milestones().forEach(function (b) { for (var i = 0; i <= b.tier; i++) got.push(b.m.id + ":" + i); });
+  if (!Array.isArray(p.milestonesSeen)) { p.milestonesSeen = got; delete p.badgesSeen; return; }
+  var fresh = got.filter(function (k) { return p.milestonesSeen.indexOf(k) < 0; });
   if (!fresh.length) return;
-  fresh.forEach(function (x) { p.badgesSeen.push(x.id); });
+  fresh.forEach(function (k) { p.milestonesSeen.push(k); });
   save();
-  setTimeout(function () { toast("<b>New badge:</b> " + fresh.map(function (x) { return x.ic + " " + esc(x.name); }).join(", ")); }, 2600);
+  var fams = {}; fresh.forEach(function (k) { fams[k.split(":")[0]] = 1; }); // one line per badge, its newest tier
+  var names = milestones().filter(function (b) { return fams[b.m.id]; }).map(function (b) { return esc(b.m.name + ": " + b.label); });
+  setTimeout(function () { toast("<b>New milestone badge!</b> " + names.join(", ") + ". See it on Me."); }, 2600);
 }
 function shrinkImage(file, done) {
   var r = new FileReader();
@@ -209,13 +258,25 @@ function shrinkImage(file, done) {
 
 function renderProfile() {
   var el = $("profile"); if (!el) return;
-  var p = prof(), got = myBadges().filter(function (x) { return x.got; });
+  var p = prof(), bs = milestones(), got = bs.filter(function (b) { return b.tier >= 0; });
+  got.sort(function (a, b) { return b.tier - a.tier; });
   el.innerHTML = '<div class="pf-ava">' + (avatarHtml(84) || '<span class="pf-empty" aria-hidden="true">' + esc(myName().charAt(0).toUpperCase()) + '</span>') + '</div>' +
-    '<div class="pf-body"><label for="pf-name" class="pf-l">Your name</label>' +
+    '<div class="pf-body"><div class="pf-id"><h3 class="pf-name">' + esc(myName()) + '</h3>' +
+    (got.length ? '<ul class="pf-badges" aria-label="Milestone badges">' + got.map(function (b) { return '<li title="' + esc(badgeTitle(b)) + '">' + medal(b, 30) + '<span class="sr-only">' + esc(badgeTitle(b)) + '</span></li>'; }).join("") + '</ul>'
+      : '<span class="muted pf-none">No milestone badges yet</span>') + '</div>' +
+    '<details class="pf-edit"><summary>Edit name and picture</summary>' +
+    '<label for="pf-name" class="pf-l">Your name</label>' +
     '<div class="pf-row"><input id="pf-name" maxlength="24" autocomplete="nickname" value="' + esc(p.name || "") + '" placeholder="Mae"><button class="btn" type="button" data-pfsave="1">Save</button></div>' +
     '<div class="pf-row"><label class="ghost pf-up">' + (p.avatar ? "Change picture" : "Add a picture") + '<input type="file" id="pf-file" accept="image/*" hidden></label>' +
-    (p.avatar ? '<button class="ghost" type="button" data-pfdel="1">Remove picture</button>' : '') + '</div>' +
-    '<small class="muted">' + got.length + ' badge' + (got.length === 1 ? "" : "s") + ' earned. They show next to your name on Home.</small></div>';
+    (p.avatar ? '<button class="ghost" type="button" data-pfdel="1">Remove picture</button>' : '') + '</div></details></div>';
+  $("milestones").innerHTML = bs.map(function (b) {
+    var pct = b.next ? Math.min(100, b.n / b.next.at * 100) : 100;
+    return '<div class="ms' + (b.tier >= 0 ? " got" : "") + '">' + medal(b, 44) + '<div class="ms-t"><b>' + esc(b.m.name) + (b.tier >= 0 ? ' <span class="ms-tier" style="--c:' + b.color + '">' + esc(b.label) + '</span>' : '') + '</b>' +
+      '<small>' + (b.m.id === "rank" ? "Highest level: " + b.n + (b.next ? " · " + esc(b.next.label) + " at level " + b.next.at : " · top rank") :
+        b.next ? b.n + " of " + b.next.at + " " + b.m.unit + " for " + esc(b.next.label) : "Top tier reached · " + b.n + " " + b.m.unit) + '</small>' +
+      '<div class="mini"><i style="width:' + pct + '%"></i></div></div></div>';
+  }).join("");
+  $("ms-count").textContent = bs.reduce(function (n, b) { return n + b.tier + 1; }, 0) + "/" + bs.reduce(function (n, b) { return n + b.m.at.length; }, 0);
   $("pf-file").onchange = function () {
     var f = this.files && this.files[0]; if (!f) return;
     if (!/^image\//.test(f.type)) { toast("Please pick a photo."); return; }
@@ -327,11 +388,6 @@ var I = {
     /* profile and badges */
     ".ava{border-radius:50%;object-fit:cover;display:block;flex:none}" +
     ".brand-mark.has-ava{padding:0;overflow:hidden;border-radius:50%;border-color:var(--lamp)}.brand-mark.has-ava .ava{width:100%;height:100%}" +
-    ".greet h1{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}" +
-    ".greet h1 .ava{width:44px;height:44px;border:2px solid var(--lamp)}" +
-    ".ubadges{display:inline-flex;align-items:center;gap:4px;font-size:20px;line-height:1;background:color-mix(in srgb, var(--wall) 75%, transparent);border:1px solid var(--line);border-radius:999px;padding:5px 9px}" +
-    ".ubadges i{font-style:normal}" +
-    ".ubadges .more{font:700 12px var(--f-body);color:var(--lamp);background:none;border:0;padding:0 2px;cursor:pointer}" +
     ".profile{display:flex;gap:16px;align-items:center;flex-wrap:wrap}" +
     ".pf-ava{width:84px;height:84px;border-radius:50%;background:var(--card);border:2px solid var(--lamp);display:grid;place-items:center;overflow:hidden;flex:none}" +
     ".pf-ava .ava{width:100%;height:100%}" +
@@ -341,7 +397,23 @@ var I = {
     ".pf-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}" +
     ".pf-row input{flex:1;min-width:140px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}" +
     ".pf-up{cursor:pointer}" +
-    ".badge.got .ic{font-size:22px}" +
+    ".pf-id{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}" +
+    ".pf-name{margin:0;font:400 30px/1.1 var(--f-display)}" +
+    ".pf-badges{list-style:none;margin:0;padding:0;display:flex;flex-wrap:wrap;gap:4px}" +
+    ".pf-badges li{display:flex}" +
+    ".pf-none{font-size:13px}" +
+    ".pf-edit summary{cursor:pointer;color:var(--muted);font-size:14px;font-weight:600;padding:4px 0}" +
+    ".pf-edit[open]{display:flex;flex-direction:column;gap:8px}" +
+    ".medal{display:block;flex:none}" +
+    ".milestones{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}" +
+    ".ms{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:14px;padding:12px}" +
+    ".ms:not(.got) .medal{opacity:.7}" +
+    ".ms-t{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}" +
+    ".ms-t b{font-size:15px}" +
+    ".ms .mini{height:6px;border-radius:9px;background:var(--line);overflow:hidden;margin-top:4px}.ms .mini i{display:block;height:100%;border-radius:9px;background:var(--lamp)}" +
+    ".ms-t small{color:var(--muted);font-size:13px}" +
+    ".ms-tier{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;color:#241a29;background:var(--c);margin-left:4px;vertical-align:2px}" +
+    ".sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}" +
     ".plan-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}" +
     ".plan-row:first-child{border-top:none}" +
     ".plan-row .d{font-family:var(--f-game);color:var(--muted)}.plan-row.today .d{color:var(--lamp)}" +
@@ -615,10 +687,7 @@ function renderTop() {
 
 function renderHome() {
   var now = new Date(), h = now.getHours(), ph = phaseOf(now);
-  var got = myBadges().filter(function (x) { return x.got; }).reverse();
-  $("hello").innerHTML = '<span>' + (h < 5 ? "Late night" : ph === "morning" ? "Good morning" : ph === "day" ? "Good afternoon" : "Good evening") + ", " + esc(myName()) + '</span>' +
-    (got.length ? '<span class="ubadges" role="img" aria-label="' + got.length + ' badges earned">' + got.slice(0, 4).map(function (x) { return '<i title="' + esc(x.name) + '">' + x.ic + '</i>'; }).join("") +
-      (got.length > 4 ? '<button type="button" class="more" data-tab="character" aria-label="See all ' + got.length + ' badges">+' + (got.length - 4) + '</button>' : '') + '</span>' : '');
+  $("hello").textContent = (h < 5 ? "Late night" : ph === "morning" ? "Good morning" : ph === "day" ? "Good afternoon" : "Good evening") + ", " + myName();
   $("e-h").textContent = "How is your energy " + (ph === "morning" || ph === "day" ? "today?" : "tonight?");
   $("date").textContent = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   var dd = S.days[G.dkey(now)] || {};
@@ -952,7 +1021,7 @@ function renderCharacter() {
   var a = myBadges();
   renderProfile();
   $("a-count").textContent = a.filter(function (x) { return x.got; }).length + "/" + a.length;
-  $("badges").innerHTML = a.map(function (x) { return '<div class="badge' + (x.got ? " got" : "") + '"><div class="ic" aria-hidden="true">' + (x.got ? x.ic : I.trophy) + '</div><b>' + esc(x.name) + '</b><small>' + esc(x.desc) + '</small></div>'; }).join("");
+  $("badges").innerHTML = a.map(function (x) { return '<div class="badge' + (x.got ? " got" : "") + '"><div class="ic">' + I.trophy + '</div><b>' + esc(x.name) + '</b><small>' + esc(x.desc) + '</small></div>'; }).join("");
   var you = youCat();
   $("cat-pick").innerHTML = [["calico", "Calico", "Orange, black and white"], ["tabby", "Tabby", "Brown and white"]].map(function (c) {
     return '<button data-cat="' + c[0] + '" aria-pressed="' + (you === c[0]) + '"><span class="catpic" aria-hidden="true" style="background-image:url(/sprites/cat-' + c[0] + '.png);background-position:-48px -192px"></span><span>' + c[1] + '<small>' + c[2] + '</small></span></button>';
