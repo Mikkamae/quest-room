@@ -112,7 +112,7 @@ function render() {
   }).join("") + '</div><div class="center"><button class="ghost" data-rclear="1">Clear results</button></div>' : '<p class="ln-hint">Nothing found. Try other words.</p>') : '';
 
   var vs = L().videos, todo = vs.filter(function (v) { return !v.done; }), done = vs.filter(function (v) { return v.done; });
-  $("ym-filter").innerHTML = [["todo", "To watch · " + todo.length], ["done", "Done · " + done.length]].map(function (f) { return '<button data-ymf="' + f[0] + '" aria-pressed="' + (lnFilter === f[0]) + '">' + f[1] + '</button>'; }).join("");
+  $("ym-filter").innerHTML = Q.fsel("ym", "Show", [["todo", "To watch · " + todo.length], ["done", "Done · " + done.length]], lnFilter, "data-ymf");
   var list = (lnFilter === "done" ? done.slice().sort(function (a, b) { return (b.doneAt || 0) - (a.doneAt || 0); }) : todo);
   $("ym-list").innerHTML = list.length ? list.map(function (v) {
     var k = vid(v);

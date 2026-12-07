@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#17111c">
+<meta name="theme-color" content="#140e19">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Quest Room">
@@ -20,9 +20,9 @@
    (Home, Quests, Missions, Character, Rewards) switch from a tab bar that sits
    at the bottom on a phone. Single committed dark look: it is always evening in here. */
 :root{
-  --night:#17111c; --wall:#211827; --card:#2b2031; --card2:#33263a; --line:#3b2e41;
+  --night:#140e19; --wall:#211827; --card:#2d2134; --card2:#362a3d; --line:#4a3a52;
   --lamp:#f2b45a; --dusk:#e88466; --lilac:#b7a2e6; --leaf:#93cf8c;
-  --text:#f4eadf; --muted:#a99aa3;
+  --text:#fbf3ea; --muted:#c3b4bd;
   --f-display:"Instrument Serif", Georgia, "Times New Roman", serif;
   --f-body:"Figtree", system-ui, -apple-system, "Segoe UI", sans-serif;
   --f-game:"Pixelify Sans", ui-monospace, "Courier New", monospace;
@@ -339,9 +339,9 @@ h1,h2,h3{margin:0;font-weight:600;text-wrap:balance}
         <section class="panel" aria-labelledby="e-h">
           <div class="ph"><h2 id="e-h">How is your energy tonight?</h2></div>
           <div class="energy" id="energy">
-            <button data-energy="low">Low<small>Small quests only</small></button>
-            <button data-energy="steady">Steady<small>A normal night</small></button>
-            <button data-energy="high">High<small>Take on a big one</small></button>
+            <button data-energy="low">Low<small>Tiny and easy</small></button>
+            <button data-energy="steady">Steady<small>One medium work task</small></button>
+            <button data-energy="high">High<small>A big, hard step</small></button>
           </div>
           <div class="note" id="e-note" hidden></div>
         </section>
@@ -438,6 +438,10 @@ h1,h2,h3{margin:0;font-weight:600;text-wrap:balance}
 
   <!-- CHARACTER -->
   <section id="v-character" class="col" aria-label="Character" hidden>
+    <section class="panel" aria-labelledby="pf-h">
+      <div class="ph"><h2 id="pf-h">Profile</h2></div>
+      <div class="profile" id="profile"></div>
+    </section>
     <div class="grid2">
       <section class="panel" aria-labelledby="c-h">
         <div class="ph"><h2 id="c-h">Status</h2><span class="meta num" id="c-level"></span></div>

@@ -205,26 +205,68 @@
     return s.quests.filter(function (q) { return q.status === "active" && !waiting(q, d) && !isDone(s, q, d); });
   }
   var ORDER = { tiny: 0, easy: 1, standard: 2, challenging: 3, major: 4 };
-  // Suggestions are chosen once per day (and again if the energy changes), so a quest
-  // you just finished stays on the list, ticked, instead of jumping away.
-  function featured(s, d) {
-    var dd = day(s, d), byId = function (id) { return s.quests.find(function (q) { return q.id === id; }); };
-    var picks = (dd.featured || []).map(byId).filter(function (q) { return q && q.status !== "archived"; });
-    if (!Array.isArray(dd.auto) || dd.autoFor !== (dd.energy || "")) {
-      var low = dd.energy === "low";
-      var rest = s.quests.filter(function (q) { return q.status === "active" && !waiting(q, d) && picks.indexOf(q) < 0 && !isDone(s, q, d); });
-      rest.sort(function (a, b) {
-        if (low) return ORDER[a.diff] - ORDER[b.diff];
-        var da = a.repeat === "daily" ? 0 : 1, db = b.repeat === "daily" ? 0 : 1;
-        return da - db || ORDER[a.diff] - ORDER[b.diff];
-      });
-      dd.auto = rest.slice(0, 3).map(function (q) { return q.id; }); dd.autoFor = dd.energy || "";
+  /* Tonight's three, by energy.
+     low    -> tiny and easy quests only
+     steady -> one medium (standard) Craft/Wealth quest, like a sprint drill, plus two easy-to-medium ones
+     high   -> the main mission's next big step, plus challenging work
+     Picks change every day (a seeded shuffle, and yesterday's picks are skipped when there is
+     anything else), and stay put for the rest of the day so a finished quest stays ticked.
+     Pinned quests always come first: that is how to keep the same thing on purpose. */
+  var BANDS = { low: ["tiny", "easy"], steady: ["easy", "standard"], high: ["standard", "challenging", "major"], "": ["easy", "standard"] };
+  function seeded(str) { var h = 2166136261; for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); } return function () { h = Math.imul(h ^ (h >>> 15), 2246822507); h = Math.imul(h ^ (h >>> 13), 3266489909); h ^= h >>> 16; return (h >>> 0) / 4294967296; }; }
+  function shuffle(list, rnd) { var a = list.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(rnd() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+  // Quests that can be suggested: active, started, not done; for a mission only its next step.
+  function candidates(s, d) {
+    var nextOf = {};
+    s.missions.forEach(function (m) { if (m.status !== "active") return; var n = missionQuests(s, m.id).find(function (q) { return q.repeat === "once" && q.status === "active"; }); if (n) nextOf[m.id] = n.id; });
+    return s.quests.filter(function (q) {
+      if (q.status !== "active" || waiting(q, d) || isDone(s, q, d)) return false;
+      if (q.mission && q.repeat === "once") return nextOf[q.mission] === q.id;
+      return true;
+    });
+  }
+  function yesterdayIds(s, d) {
+    var y = new Date(d); y.setDate(y.getDate() - 1); var yd = s.days[dkey(y)], ids = {};
+    if (yd) { Object.keys(yd.autoBy || {}).forEach(function (k) { (yd.autoBy[k] || []).forEach(function (id) { ids[id] = 1; }); }); (yd.auto || []).forEach(function (id) { ids[id] = 1; }); }
+    return ids;
+  }
+  function pickThree(s, d, energy, exclude) {
+    var rnd = seeded(dkey(d) + "|" + energy), yest = yesterdayIds(s, d), band = BANDS[energy] || BANDS[""];
+    var all = shuffle(candidates(s, d).filter(function (q) { return exclude.indexOf(q) < 0; }), rnd);
+    // Fresh ones first: anything suggested yesterday goes to the back of the line.
+    all.sort(function (a, b) { return (yest[a.id] ? 1 : 0) - (yest[b.id] ? 1 : 0); });
+    var out = [], take = function (test) { var q = all.find(function (x) { return out.indexOf(x) < 0 && test(x); }); if (q) out.push(q); return q; };
+    var inBand = function (q) { return band.indexOf(q.diff) >= 0; }, work = function (q) { return q.domain === "career" || q.domain === "finances"; };
+    var main = s.missions.find(function (m) { return m.main && m.status === "active"; });
+    if (energy !== "low") take(function (q) { return q.anchor; }); // the house rule: 5 messages before anything new
+    if (energy === "high") {
+      // The main mission's next step, but not two nights running, so the list keeps changing.
+      take(function (q) { return main && q.mission === main.id && ORDER[q.diff] >= 2 && !yest[q.id]; }) || take(function (q) { return work(q) && ORDER[q.diff] >= 3; });
+      take(function (q) { return work(q) && ORDER[q.diff] >= 3; });
+    } else if (energy === "low") {
+      take(function (q) { return q.diff === "tiny"; });
+    } else {
+      take(function (q) { return work(q) && q.diff === "standard" && q.pool; }) || take(function (q) { return work(q) && q.diff === "standard"; });
+      var light = function (q) { return q.diff === "tiny" || q.diff === "easy"; };
+      take(function (q) { return !work(q) && light(q); }); // one from another part of life, for balance
+      while (out.length < 3 && take(light)) {}
     }
+    while (out.length < 3 && take(inBand)) {}
+    // Not enough in this band? Widen by one step either way, never into the opposite end.
+    var near = function (q) { var o = ORDER[q.diff], lo = ORDER[band[0]] - 1, hi = ORDER[band[band.length - 1]] + (energy === "low" ? 0 : 1); return o >= lo && o <= hi; };
+    while (out.length < 3 && take(near)) {}
+    while (out.length < 3 && energy !== "low" && take(function () { return true; })) {}
+    return out;
+  }
+  function featured(s, d) {
+    var dd = day(s, d), byId = function (id) { return s.quests.find(function (q) { return q.id === id; }); }, energy = dd.energy || "";
+    var picks = (dd.featured || []).map(byId).filter(function (q) { return q && q.status !== "archived"; });
+    if (!dd.autoBy || typeof dd.autoBy !== "object") dd.autoBy = {};
+    if (!Array.isArray(dd.autoBy[energy])) dd.autoBy[energy] = pickThree(s, d, energy, picks).map(function (q) { return q.id; });
+    dd.auto = dd.autoBy[energy]; dd.autoFor = energy;
     var auto = dd.auto.map(byId).filter(function (q) { return q && q.status !== "archived" && picks.indexOf(q) < 0; });
     if (picks.length + auto.length < 3) { // top up if a suggestion was removed
-      s.quests.forEach(function (q) {
-        if (picks.length + auto.length < 3 && q.status === "active" && !waiting(q, d) && picks.indexOf(q) < 0 && auto.indexOf(q) < 0 && !isDone(s, q, d)) auto.push(q);
-      });
+      pickThree(s, d, energy, picks.concat(auto)).forEach(function (q) { if (picks.length + auto.length < 3) auto.push(q); });
     }
     return picks.concat(auto).slice(0, 3).map(function (q) { return { q: q, picked: picks.indexOf(q) >= 0 }; });
   }
@@ -554,7 +596,7 @@
     return Object.keys(PLAN_ITEMS).filter(function (k) { return (p[k] || []).indexOf(wd) >= 0; });
   }
   function questMinutes(s) {
-    return s.quests.filter(function (q) { return q.status === "active" && q.repeat === "daily" && !waiting(q); }).reduce(function (a, q) { return a + (+q.min || 0); }, 0);
+    return s.quests.filter(function (q) { return q.status === "active" && q.repeat === "daily" && !q.pool && !waiting(q); }).reduce(function (a, q) { return a + (+q.min || 0); }, 0);
   }
 
   var Game = {

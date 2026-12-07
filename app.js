@@ -108,6 +108,33 @@ function beautyFix() {
   return true;
 }
 
+// One-time add (Dec 2026): sprint drills. Small, repeatable creative strategy practice at every
+// difficulty, so Tonight's three can offer a fresh one that fits your energy. They don't add to
+// the nightly quest hour; they only show up as suggestions or on the board.
+function drillsFix() {
+  if (S.settings.drills1) return false;
+  S.settings.drills1 = true;
+  S.quests.forEach(function (q) { if (/^send my 5 messages/i.test(q.title)) q.anchor = true; });
+  [
+    ["Save 3 small beauty brand ads to your Instagram feed", "career", "sk-craft", "tiny", 5],
+    ["Copy one customer phrase from a beauty product review", "career", "sk-craft", "tiny", 5],
+    ["Look at one beauty ad and name who it's for", "career", "sk-craft", "tiny", 5],
+    ["Add 5 brands to your list (2–3 minutes each)", "career", "sk-sales", "easy", 15],
+    ["Read 10 reviews of one beauty product and save the best words", "career", "sk-craft", "easy", 15],
+    ["Write one hook for a beauty product, 3 different ways", "career", "sk-words", "easy", 15],
+    ["Do the 45-minute research on one beauty brand", "career", "sk-craft", "standard", 45],
+    ["Write 3 different angles for one brand, and pick the best one", "career", "sk-craft", "standard", 30],
+    ["Write a headline, copy and call to action for one angle", "career", "sk-words", "standard", 30],
+    ["Make one spec static ad from an angle (90-minute timer)", "career", "sk-craft", "challenging", 90],
+    ["Redesign one beauty ad, before and after, and write your reasons", "career", "sk-craft", "challenging", 60],
+    ["Send a free sample ad to one of your favourite brands", "career", "sk-sales", "challenging", 30]
+  ].forEach(function (x) {
+    if (S.quests.some(function (q) { return q.title === x[0]; })) return;
+    S.quests.push({ id: "q-" + G.uid(), title: x[0], domain: x[1], skill: x[2], diff: x[3], repeat: "daily", min: x[4], status: "active", created: Date.now(), pool: true });
+  });
+  return true;
+}
+
 /* The main quest's guide: the plan from Dec 2026, kept on the Missions page. */
 var GUIDE = [
   ["The offer: Starter Static Sprint", ["A one-page research note", "3 different angles, with 1 recommended", "A headline, copy and call to action for each", "3 static ads", "1 revision round", "Delivered in 7 days", "Price: about $350–$600 for US/UK brands, about ₦80,000–₦150,000 for Nigerian brands. Always take a 50% deposit first."]],
@@ -123,6 +150,104 @@ function guideHtml() {
 }
 
 var REPEAT = { once: "One time", daily: "Every day", weekly: "Every week" };
+var DIFFN = { tiny: "Tiny", easy: "Easy", standard: "Medium", challenging: "Hard", major: "Big" };
+
+/* A filter you open, pick from, and it closes: "Show: Active ▾". Each choice keeps the
+   data attribute the old buttons had (data-tab, data-qstatus…), so the same handlers run. */
+function fsel(key, label, opts, cur, attr) {
+  var now = opts.find(function (o) { return o[0] === cur; }) || opts[0];
+  return '<div class="fsel"><button type="button" class="fsel-btn" aria-haspopup="true" aria-expanded="false" data-fopen="' + key + '">' +
+    '<span class="fl">' + esc(label) + '</span><b>' + (now[2] ? '<i class="fdot" style="--c:' + now[2] + '"></i>' : '') + esc(now[1]) + '</b>' +
+    '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>' +
+    '<div class="fsel-menu" role="menu" aria-label="' + esc(label) + '" hidden>' + opts.map(function (o) {
+      return '<button type="button" role="menuitemradio" aria-checked="' + (o[0] === cur) + '" ' + attr + '="' + esc(o[0]) + '">' +
+        (o[2] ? '<i class="fdot" style="--c:' + o[2] + '"></i>' : '') + '<span>' + esc(o[1]) + '</span>' +
+        (o[0] === cur ? '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>' : '') + '</button>';
+    }).join("") + '</div></div>';
+}
+/* ---------- profile and badges ---------- */
+var BADGE_IC = { first: "👣", ten: "🔥", fifty: "🌟", days7: "🌙", lv5: "🎖️", mission: "🏆", reward: "🎁", wide: "🌈",
+  wk1: "💧", wk10: "💪", wkweek: "📅", wk30: "🦾", ig1: "👋", ig5: "🌿", ig10: "🎓", fr1: "🥐", fr5: "🗼", fr10: "🇫🇷", jpk: "🗾" };
+function prof() { if (!S.profile || typeof S.profile !== "object") S.profile = {}; return S.profile; }
+function myName() { var n = (prof().name || "").trim(); return n || "Mae"; }
+function myBadges() {
+  var a = G.achievements(S), topLv = Math.max.apply(null, lvls());
+  a.forEach(function (x) { if (x.id === "lv5") { x.desc = "Reach level 5 in any of your 3 levels"; x.got = topLv >= 5; } x.ic = BADGE_IC[x.id] || "🏅"; });
+  return a;
+}
+function avatarHtml(size) {
+  var a = prof().avatar;
+  if (a && /^data:image\/(jpeg|png|webp);base64,/.test(a)) return '<img class="ava" src="' + a + '" alt="" width="' + size + '" height="' + size + '">';
+  return "";
+}
+/* New badges get a toast once. The first time this runs, badges you already have are marked as seen quietly. */
+function checkBadges() {
+  var p = prof(), got = myBadges().filter(function (x) { return x.got; });
+  if (!Array.isArray(p.badgesSeen)) { p.badgesSeen = got.map(function (x) { return x.id; }); return; }
+  var fresh = got.filter(function (x) { return p.badgesSeen.indexOf(x.id) < 0; });
+  if (!fresh.length) return;
+  fresh.forEach(function (x) { p.badgesSeen.push(x.id); });
+  save();
+  setTimeout(function () { toast("<b>New badge:</b> " + fresh.map(function (x) { return x.ic + " " + esc(x.name); }).join(", ")); }, 2600);
+}
+function shrinkImage(file, done) {
+  var r = new FileReader();
+  r.onload = function () {
+    var img = new Image();
+    img.onload = function () {
+      var N = 192, c = document.createElement("canvas"); c.width = c.height = N;
+      var side = Math.min(img.width, img.height), sx = (img.width - side) / 2, sy = (img.height - side) / 2;
+      c.getContext("2d").drawImage(img, sx, sy, side, side, 0, 0, N, N);
+      done(c.toDataURL("image/jpeg", 0.82));
+    };
+    img.onerror = function () { done(null); };
+    img.src = r.result;
+  };
+  r.onerror = function () { done(null); };
+  r.readAsDataURL(file);
+}
+
+function renderProfile() {
+  var el = $("profile"); if (!el) return;
+  var p = prof(), got = myBadges().filter(function (x) { return x.got; });
+  el.innerHTML = '<div class="pf-ava">' + (avatarHtml(84) || '<span class="pf-empty" aria-hidden="true">' + esc(myName().charAt(0).toUpperCase()) + '</span>') + '</div>' +
+    '<div class="pf-body"><label for="pf-name" class="pf-l">Your name</label>' +
+    '<div class="pf-row"><input id="pf-name" maxlength="24" autocomplete="nickname" value="' + esc(p.name || "") + '" placeholder="Mae"><button class="btn" type="button" data-pfsave="1">Save</button></div>' +
+    '<div class="pf-row"><label class="ghost pf-up">' + (p.avatar ? "Change picture" : "Add a picture") + '<input type="file" id="pf-file" accept="image/*" hidden></label>' +
+    (p.avatar ? '<button class="ghost" type="button" data-pfdel="1">Remove picture</button>' : '') + '</div>' +
+    '<small class="muted">' + got.length + ' badge' + (got.length === 1 ? "" : "s") + ' earned. They show next to your name on Home.</small></div>';
+  $("pf-file").onchange = function () {
+    var f = this.files && this.files[0]; if (!f) return;
+    if (!/^image\//.test(f.type)) { toast("Please pick a photo."); return; }
+    shrinkImage(f, function (url) {
+      if (!url) { toast("That photo did not open. Try another one."); return; }
+      prof().avatar = url; toast("Picture saved."); change();
+    });
+  };
+}
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest("[data-pfsave],[data-pfdel]"); if (!b) return;
+  if (b.dataset.pfsave) { prof().name = $("pf-name").value.trim().slice(0, 24); toast("Name saved."); change(); }
+  if (b.dataset.pfdel) { delete prof().avatar; toast("Picture removed."); change(); }
+});
+document.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.id === "pf-name") { e.preventDefault(); prof().name = e.target.value.trim().slice(0, 24); toast("Name saved."); change(); } });
+
+function closeMenus(except) {
+  document.querySelectorAll(".fsel-btn[aria-expanded=\"true\"]").forEach(function (b) { if (b !== except) { b.setAttribute("aria-expanded", "false"); b.nextElementSibling.hidden = true; } });
+}
+document.addEventListener("click", function (e) {
+  var b = e.target.closest && e.target.closest(".fsel-btn");
+  if (b) { var open = b.getAttribute("aria-expanded") === "true"; closeMenus(b); b.setAttribute("aria-expanded", String(!open)); b.nextElementSibling.hidden = open; if (!open) { var c = b.nextElementSibling.querySelector('[aria-checked="true"]') || b.nextElementSibling.querySelector("button"); if (c) c.focus(); } return; }
+  closeMenus();
+}, true);
+document.addEventListener("keydown", function (e) {
+  var m = e.target.closest && e.target.closest(".fsel-menu");
+  if (e.key === "Escape") { var open = document.querySelector('.fsel-btn[aria-expanded="true"]'); closeMenus(); if (open) open.focus(); return; }
+  if (m && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+    e.preventDefault(); var items = [].slice.call(m.querySelectorAll("button")), i = items.indexOf(document.activeElement);
+    items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length].focus();
+  }
+});
 var tab = "home", qStatus = "active", qDomain = "all", editing = null, confirmReward = null, busy = false;
 
 function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -180,10 +305,43 @@ var I = {
   /* Grow: plan + languages. Group tabs so the bar stays at four. */
   var css2 = document.createElement("style");
   css2.textContent =
-    ".subtabs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px}" +
-    ".subtabs::-webkit-scrollbar{display:none}" +
-    ".subtabs button{flex:none;background:var(--wall);border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:14px;font-weight:600;color:var(--muted)}" +
-    ".subtabs button[aria-current=\"page\"]{color:var(--lamp);border-color:var(--lamp);background:#f2b45a14}" +
+    ".subtabs{display:flex;gap:6px;padding:2px}" +
+            /* pick-and-close filters */
+    ".fsel{position:relative;display:inline-block}" +
+    ".fsel>.fsel-btn{display:inline-flex;align-items:center;gap:8px;min-height:40px;background:var(--wall);border:1px solid var(--line);border-radius:12px;padding:7px 12px;font-size:14px;color:var(--text);cursor:pointer}" +
+    ".fsel>.fsel-btn .fl{color:var(--muted);font-weight:500}" +
+    ".fsel>.fsel-btn b{font-weight:700;display:inline-flex;align-items:center;gap:6px}" +
+    ".fsel>.fsel-btn svg{color:var(--muted);transition:transform .15s}" +
+    ".fsel>.fsel-btn[aria-expanded=\"true\"]{border-color:var(--lamp)}" +
+    ".fsel>.fsel-btn[aria-expanded=\"true\"] svg{transform:rotate(180deg)}" +
+    ".fsel-menu{position:absolute;z-index:40;top:calc(100% + 6px);left:0;min-width:200px;max-height:min(60vh,360px);overflow:auto;background:var(--wall);border:1px solid var(--line);border-radius:14px;padding:6px;box-shadow:0 14px 34px -10px #000a}" +
+    ".fsel .fsel-menu>button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-radius:9px;padding:10px 10px;font-size:14px;color:var(--text);min-height:40px}" +
+    ".fsel .fsel-menu>button span{flex:1}" +
+    ".fsel .fsel-menu>button:hover,.fsel .fsel-menu>button:focus-visible{background:var(--card);outline:none}" +
+    ".fsel .fsel-menu>button[aria-checked=\"true\"]{color:var(--lamp);font-weight:700}" +
+    ".fdot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--c);flex:none}" +
+    ".filters:empty{display:none}" +
+    /* difficulty tag on quest rows */
+    ".dtag{font-size:11px;font-weight:700;letter-spacing:.02em;padding:1px 7px;border-radius:999px;border:1px solid currentColor;opacity:.9}" +
+    ".d-tiny,.d-easy{color:var(--leaf)}.d-standard{color:var(--lamp)}.d-challenging{color:var(--dusk)}.d-major{color:var(--lilac)}" +
+    /* profile and badges */
+    ".ava{border-radius:50%;object-fit:cover;display:block;flex:none}" +
+    ".brand-mark.has-ava{padding:0;overflow:hidden;border-radius:50%;border-color:var(--lamp)}.brand-mark.has-ava .ava{width:100%;height:100%}" +
+    ".greet h1{display:flex;flex-wrap:wrap;align-items:center;gap:10px 12px}" +
+    ".greet h1 .ava{width:44px;height:44px;border:2px solid var(--lamp)}" +
+    ".ubadges{display:inline-flex;align-items:center;gap:4px;font-size:20px;line-height:1;background:color-mix(in srgb, var(--wall) 75%, transparent);border:1px solid var(--line);border-radius:999px;padding:5px 9px}" +
+    ".ubadges i{font-style:normal}" +
+    ".ubadges .more{font:700 12px var(--f-body);color:var(--lamp);background:none;border:0;padding:0 2px;cursor:pointer}" +
+    ".profile{display:flex;gap:16px;align-items:center;flex-wrap:wrap}" +
+    ".pf-ava{width:84px;height:84px;border-radius:50%;background:var(--card);border:2px solid var(--lamp);display:grid;place-items:center;overflow:hidden;flex:none}" +
+    ".pf-ava .ava{width:100%;height:100%}" +
+    ".pf-empty{font:400 38px var(--f-display);color:var(--lamp)}" +
+    ".pf-body{display:flex;flex-direction:column;gap:8px;flex:1;min-width:220px}" +
+    ".pf-l{font-size:13px;font-weight:600;color:var(--muted)}" +
+    ".pf-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}" +
+    ".pf-row input{flex:1;min-width:140px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 12px}" +
+    ".pf-up{cursor:pointer}" +
+    ".badge.got .ic{font-size:22px}" +
     ".plan-row{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}" +
     ".plan-row:first-child{border-top:none}" +
     ".plan-row .d{font-family:var(--f-game);color:var(--muted)}.plan-row.today .d{color:var(--lamp)}" +
@@ -212,7 +370,9 @@ var I = {
   var css3 = document.createElement("style");
   var L = ":root[data-ui=\"light\"] ";
   css3.textContent =
-    L + "{--night:#f3ebe1;--wall:#fffaf4;--card:#f6ede3;--card2:#ecdfd1;--line:#e2d2c1;--lamp:#a6600e;--dusk:#b24d2c;--lilac:#6a52ad;--leaf:#3b8236;--text:#2b1f2c;--muted:#6c5c66;color-scheme:light}" +
+    L + "{--night:#fcf9f5;--wall:#ffffff;--card:#f8f2eb;--card2:#efe5da;--line:#d9c8b6;--lamp:#9a5509;--dusk:#a84222;--lilac:#5c449f;--leaf:#2f7329;--text:#1c131e;--muted:#54444f;color-scheme:light}" +
+    L + ".panel," + L + ".hero{box-shadow:0 1px 2px #2b1f2c0d,0 4px 14px -6px #2b1f2c1f}" +
+    L + ".quest{border-color:#e9dccd}" +
     L + ".btn," + L + ".pbtn," + L + ".step.done .node{color:#fff}" +
     L + ".greet p{color:#2b1f2cd9}" + L + ".greet .label{color:#2b1f2c}" +
     L + ".greet h1," + L + ".greet p," + L + ".greet .label{text-shadow:0 1px 14px #fffaf4}" +
@@ -224,7 +384,7 @@ var I = {
     L + ".skill .num," + L + ".course-head .num{color:color-mix(in srgb, var(--c) 55%, #1d1220)!important}" +
     L + "#radar text{filter:brightness(.55)}" + L + "#radar polygon,"+ L + "#radar line{stroke:#d9c7b5}" +
     L + ".vinyl{background:radial-gradient(circle,var(--lamp) 0 14%,#fffaf4 15% 18%,#ecdfd1 19% 100%)}" +
-    L + ".subtabs button[aria-current=\"page\"]{background:#a6600e14}" +
+    L + ".fsel-menu{box-shadow:0 12px 30px -8px #2b1f2c40}" +
     "@media (max-width:640px){" + L + ".tabs{background:#fffaf4f2}}" +
     ".hero{--floor:72px}.hero .hero-inner{padding-bottom:calc(18px + var(--floor))}" +
     ".catpick{display:grid;grid-template-columns:1fr 1fr;gap:8px}" +
@@ -315,7 +475,7 @@ var I = {
   var learn = mk("v-learn", "Learning", '<div class="col" id="c-learn"></div>');
   sec.after(plan); plan.after(igbo); igbo.after(jp); jp.after(learn);
   sec.before(plan);
-  var sub = document.createElement("div"); sub.className = "subtabs"; sub.id = "subtabs"; sub.setAttribute("role", "tablist");
+  var sub = document.createElement("div"); sub.className = "subtabs"; sub.id = "subtabs"; sub.setAttribute("aria-label", "Pages in this section");
   nav.after(sub);
   var today = document.createElement("section"); today.className = "panel"; today.setAttribute("aria-labelledby", "td-h");
   today.innerHTML = '<div class="ph"><h2 id="td-h">Today\'s plan</h2><span class="meta num" id="td-min"></span></div><div class="list" id="td-list"></div>';
@@ -399,7 +559,8 @@ function questRow(q, o) {
     '<div style="min-width:0"><div class="q-title">' + esc(q.title) + '</div><div class="q-sub">' +
     '<span class="tag">' + esc(d.attr) + '</span>' +
     '<span class="xp">+' + G.questXp(S, q) + ' XP</span>' +
-    (q.boss ? '<span class="tag" style="--c:#e88466">Weekly boss</span>' : (q.repeat !== "once" ? '<span>' + REPEAT[q.repeat] + '</span>' : '')) +
+    (q.boss ? '<span class="tag" style="--c:#e88466">Weekly boss</span>' : (q.pool ? '<span>Sprint drill</span>' : q.repeat !== "once" ? '<span>' + REPEAT[q.repeat] + '</span>' : '')) +
+    '<span class="dtag d-' + q.diff + '">' + esc(DIFFN[q.diff] || q.diff) + '</span>' +
     (sk ? '<span>' + esc(sk.name) + '</span>' : '') +
     (G.waiting(q, now) ? '<span>Starts ' + new Date(q.startsOn + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + '</span>' :
       (q.min && !done && q.status === "active" ? '<button class="linkish" data-start="' + q.id + '">' + I.play + ' Start ' + q.min + ' min</button>' : '')) +
@@ -429,6 +590,8 @@ function questRow(q, o) {
 /* ---------- screens ---------- */
 function renderTop() {
   applyLook();
+  var bm = document.querySelector(".brand-mark");
+  if (bm) { var av = avatarHtml(34); if (av) { if (!bm.dataset.star) bm.dataset.star = bm.innerHTML; bm.innerHTML = av; bm.classList.add("has-ava"); } else if (bm.dataset.star) { bm.innerHTML = bm.dataset.star; bm.classList.remove("has-ava"); } }
   var L = trackLevel(TRACKS[0]);
   $("coins").textContent = G.coins(S); $("r-coins").textContent = G.coins(S);
   var ws = G.weekStart(new Date()), n = 0;
@@ -446,18 +609,21 @@ function renderTop() {
   document.querySelectorAll(".tab").forEach(function (b) { if (b.dataset.group === grp) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
   var subs = GROUPS[grp];
   $("subtabs").hidden = subs.length < 2;
-  $("subtabs").innerHTML = subs.length < 2 ? "" : subs.map(function (x) { return '<button data-tab="' + x[0] + '"' + (x[0] === tab ? ' aria-current="page"' : "") + '>' + x[1] + '</button>'; }).join("");
+  $("subtabs").innerHTML = subs.length < 2 ? "" : fsel("sub", "Show", subs.map(function (x) { return [x[0], x[1]]; }), tab, "data-tab");
   VIEWS.forEach(function (t) { $("v-" + t).hidden = t !== tab; });
 }
 
 function renderHome() {
   var now = new Date(), h = now.getHours(), ph = phaseOf(now);
-  $("hello").textContent = (h < 5 ? "Late night" : ph === "morning" ? "Good morning" : ph === "day" ? "Good afternoon" : "Good evening") + ", Mae";
+  var got = myBadges().filter(function (x) { return x.got; }).reverse();
+  $("hello").innerHTML = '<span>' + (h < 5 ? "Late night" : ph === "morning" ? "Good morning" : ph === "day" ? "Good afternoon" : "Good evening") + ", " + esc(myName()) + '</span>' +
+    (got.length ? '<span class="ubadges" role="img" aria-label="' + got.length + ' badges earned">' + got.slice(0, 4).map(function (x) { return '<i title="' + esc(x.name) + '">' + x.ic + '</i>'; }).join("") +
+      (got.length > 4 ? '<button type="button" class="more" data-tab="character" aria-label="See all ' + got.length + ' badges">+' + (got.length - 4) + '</button>' : '') + '</span>' : '');
   $("e-h").textContent = "How is your energy " + (ph === "morning" || ph === "day" ? "today?" : "tonight?");
   $("date").textContent = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   var dd = S.days[G.dkey(now)] || {};
   document.querySelectorAll("#energy button").forEach(function (b) { b.setAttribute("aria-pressed", b.dataset.energy === dd.energy); });
-  var note = { low: "Low-energy mode is on. Tonight's three are your smallest quests. Rest is not failure.", high: "Feeling strong? Try a big step from your main mission." }[dd.energy];
+  var note = { low: "Low energy: three small quests. Rest is not failure.", steady: "Steady: one medium creative strategy task, plus two lighter ones.", high: "Feeling strong: your main mission's next big step, plus a challenging one." }[dd.energy];
   $("e-note").hidden = !note; $("e-note").textContent = note || "";
   renderToday();
   var f = G.featured(S, now);
@@ -485,21 +651,22 @@ function renderHome() {
 
 function renderQuests() {
   var now = new Date();
-  var stat = [["active", "Active"], ["habits", "Habits"], ["done", "Done"], ["archived", "Archived"]];
-  $("q-status").innerHTML = stat.map(function (s) { return '<button data-qstatus="' + s[0] + '" aria-pressed="' + (qStatus === s[0]) + '">' + s[1] + '</button>'; }).join("");
-  $("q-domain").innerHTML = '<button data-qdomain="all" aria-pressed="' + (qDomain === "all") + '">All areas</button>' +
-    G.DOMAINS.map(function (d) { return '<button data-qdomain="' + d.id + '" style="--c:' + d.color + '" aria-pressed="' + (qDomain === d.id) + '">' + esc(d.attr) + '</button>'; }).join("");
+  var stat = [["active", "Active"], ["habits", "Habits"], ["drills", "Sprint drills"], ["done", "Done"], ["archived", "Archived"]];
+  $("q-status").innerHTML = fsel("qs", "Show", stat, qStatus, "data-qstatus") +
+    fsel("qd", "Area", [["all", "All areas"]].concat(G.DOMAINS.map(function (d) { return [d.id, d.attr, d.color]; })), qDomain, "data-qdomain");
+  $("q-domain").innerHTML = "";
   var list = S.quests.filter(function (q) {
     if (qDomain !== "all" && q.domain !== qDomain) return false;
     if (qStatus === "archived") return q.status === "archived";
     if (q.status === "archived") return false;
-    if (qStatus === "habits") return q.repeat !== "once";
+    if (qStatus === "habits") return q.repeat !== "once" && !q.pool;
+    if (qStatus === "drills") return !!q.pool;
     if (qStatus === "done") return q.repeat === "once" ? q.status === "done" : G.isDone(S, q, now);
     return q.repeat === "once" ? q.status === "active" : true;
   });
   $("qb-count").textContent = list.length + (list.length === 1 ? " quest" : " quests");
   $("qlist").innerHTML = list.length ? list.map(function (q) { return questRow(q, { board: true }); }).join("") :
-    '<div class="empty">' + ({ active: "No active quests here. Add one above.", habits: "No habits yet. Add a quest that repeats every day or week.", done: "Nothing finished here yet.", archived: "Nothing archived." }[qStatus]) + '</div>';
+    '<div class="empty">' + ({ active: "No active quests here. Add one above.", habits: "No habits yet. Add a quest that repeats every day or week.", drills: "No sprint drills here.", done: "Nothing finished here yet.", archived: "Nothing archived." }[qStatus]) + '</div>';
 }
 
 function renderMissions() {
@@ -709,7 +876,7 @@ function renderPitches() {
   $("p-goal").textContent = "Today: " + Math.min(today5, 5) + " of 5 messages" + (today5 > 5 ? " (+" + (today5 - 5) + " extra)" : "") + ". In total: " + sent + " sent, aim for 70–100. " +
     "If a brand is quiet after 3 days, send one short, friendly follow-up. The app reminds you on Home.";
   var F = [["all", "All"], ["idea", "To pitch"], ["pitched", "Waiting"], ["talking", "Replied"], ["won", "Won"], ["closed", "Closed"]];
-  $("p-filter").innerHTML = F.map(function (f) { return '<button data-pfilter="' + f[0] + '" aria-pressed="' + (pFilter === f[0]) + '">' + f[1] + '</button>'; }).join("");
+  $("p-filter").innerHTML = fsel("pf", "Show", F, pFilter, "data-pfilter");
   var show = list.filter(function (p) {
     if (pFilter === "all") return true;
     if (pFilter === "talking") return p.status === "replied" || p.status === "call";
@@ -782,10 +949,10 @@ function renderCharacter() {
     return '<div class="skill" style="--c:' + d.color + '"><div style="min-width:0"><b>' + esc(k.name) + (k.retired ? ' <span class="muted" style="font-weight:400">(past)</span>' : '') + '</b> <span class="tag">' + esc(d.attr) + '</span><div class="mini"><i style="width:' + (x % 100) + '%"></i></div></div>' +
       '<span class="num" style="color:' + d.color + '">Lv ' + (Math.floor(x / 100) + 1) + ' · ' + x + '</span><button class="ibtn" data-delskill="' + k.id + '" aria-label="Remove skill ' + esc(k.name) + '">' + I.box + '</button></div>';
   }).join("") : '<div class="empty">No skills yet.</div>';
-  var a = G.achievements(S), topLv = Math.max.apply(null, lvls());
-  a.forEach(function (x) { if (x.id === "lv5") { x.desc = "Reach level 5 in any of your 3 levels"; x.got = topLv >= 5; } });
+  var a = myBadges();
+  renderProfile();
   $("a-count").textContent = a.filter(function (x) { return x.got; }).length + "/" + a.length;
-  $("badges").innerHTML = a.map(function (x) { return '<div class="badge' + (x.got ? " got" : "") + '"><div class="ic">' + I.trophy + '</div><b>' + esc(x.name) + '</b><small>' + esc(x.desc) + '</small></div>'; }).join("");
+  $("badges").innerHTML = a.map(function (x) { return '<div class="badge' + (x.got ? " got" : "") + '"><div class="ic" aria-hidden="true">' + (x.got ? x.ic : I.trophy) + '</div><b>' + esc(x.name) + '</b><small>' + esc(x.desc) + '</small></div>'; }).join("");
   var you = youCat();
   $("cat-pick").innerHTML = [["calico", "Calico", "Orange, black and white"], ["tabby", "Tabby", "Brown and white"]].map(function (c) {
     return '<button data-cat="' + c[0] + '" aria-pressed="' + (you === c[0]) + '"><span class="catpic" aria-hidden="true" style="background-image:url(/sprites/cat-' + c[0] + '.png);background-position:-48px -192px"></span><span>' + c[1] + '<small>' + c[2] + '</small></span></button>';
@@ -827,6 +994,7 @@ function render() {
   else if (tab === "igbo" || tab === "french") renderCourse(tab);
   else if (tab === "character") renderCharacter();
   else if (tab === "rewards") renderRewards();
+  checkBadges();
 }
 function go(t) {
   tab = t; editing = null; confirmReward = null;
@@ -1034,7 +1202,7 @@ function applyLook() {
   var p = curLook(), r = document.documentElement;
   if (r.dataset.time !== p) {
     r.dataset.time = p; r.dataset.ui = p === "morning" || p === "day" ? "light" : "dark";
-    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = r.dataset.ui === "light" ? "#f3ebe1" : "#17111c";
+    var m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = r.dataset.ui === "light" ? "#fcf9f5" : "#140e19";
     if (reduce && W) draw(0);
   }
   return p;
@@ -1288,7 +1456,7 @@ function msg(t, k) { var m = $("g-msg"); m.textContent = t; m.className = "msg" 
 function showApp() {
   $("gate").hidden = true; $("app").hidden = false;
   $("qa-domain").innerHTML = domainOpts("career"); $("qa-diff").innerHTML = diffOpts("easy"); $("sk-domain").innerHTML = domainOpts("learning");
-  var fixed = tracksFix(); if (questsFix()) fixed = true; if (beautyFix()) fixed = true; if (fixed) save();
+  var fixed = tracksFix(); if (questsFix()) fixed = true; if (beautyFix()) fixed = true; if (drillsFix()) fixed = true; if (fixed) save();
   render(); build(); if (reduce) draw(0);
 }
 function showGate(note) {
@@ -1359,6 +1527,7 @@ document.addEventListener("visibilitychange", function () {
 });
 
 window.QR = {
+  fsel: fsel,
   S: function () { return S; }, change: function () { change(); }, toast: toast, esc: esc, find: find, chime: chime, cheer: cheer,
   isDone: function (q) { return G.isDone(S, q, new Date()); }, doQuest: doQuest, dkey: G.dkey, xp: function (diff) { return G.questXp(S, { diff: diff }); },
   award: function (key, diff, dom, skill, note) {
