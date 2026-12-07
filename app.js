@@ -59,6 +59,69 @@ function questsFix() {
   });
   return true;
 }
+// One-time change (Dec 2026): the new 30-day main quest, "Land my first paid beauty client".
+// The old main mission is put away. Steps already done, and all XP, stay in the history.
+function beautyFix() {
+  if (S.settings.beauty1) return false;
+  S.settings.beauty1 = true;
+  var now = Date.now(), day = function (n) { var d = new Date(); d.setDate(d.getDate() + n); return G.dkey(d); };
+  S.missions.forEach(function (m) {
+    if (!m.main) return;
+    m.main = false;
+    if (m.status === "done") return;
+    m.status = "archived";
+    S.quests.forEach(function (q) { if (q.mission === m.id && q.status === "active") q.status = "archived"; });
+  });
+  // Old quests the new plan replaces (one offer, one way of reaching out).
+  S.quests.forEach(function (q) {
+    if (q.status !== "active") return;
+    if (/^write one short message pitching/i.test(q.title) || /^pitch one real brand/i.test(q.title) || /^write your price list/i.test(q.title)) q.status = "archived";
+  });
+  var id = "m-beauty-" + G.uid();
+  S.missions.push({ id: id, title: "Land my first paid beauty client (30 days)", main: true, status: "active", created: now, startedOn: day(0) });
+  [
+    ["Level 1 · Update my bios (1 hour max, then no edits for 30 days)", "easy"],
+    ["Level 1 · Do one full spec sprint for a small beauty brand (6 hours max)", "major"],
+    ["Level 1 · Post it as a carousel that shows my thinking", "standard"],
+    ["Level 1 · Add my sports ads and their CTR to my portfolio (say they're sports ads)", "standard"],
+    ["Level 1 boss · My first proof is posted", "challenging"],
+    ["Level 2 · Find 40 small beauty brands running ads (2–3 minutes each)", "challenging"],
+    ["Level 2 · Post one before/after redesign with my reasons", "standard"],
+    ["Level 2 · Start sending 5 messages a day (from Day 10)", "standard"],
+    ["Level 2 boss · 40 brands are in my sheet", "challenging"],
+    ["Level 3 · Send a free sample ad to my 10 favourite brands", "challenging"],
+    ["Level 3 · Reach 70 messages sent in total", "challenging"],
+    ["Final boss · 1 paid sprint, or 3 sales calls", "major"]
+  ].forEach(function (st, i) {
+    S.quests.push({ id: "q-" + G.uid(), title: st[0], domain: "career", skill: "sk-sales", diff: st[1], repeat: "once", min: 0, status: "active", created: now + i, mission: id, order: i });
+  });
+  [
+    ["Send my 5 messages before making any new content", "career", "sk-sales", "standard", "daily", 30, day(9)],
+    ["Post one ad breakdown", "career", "sk-craft", "standard", "weekly", 45, day(14)],
+    ["Sunday count: messages sent, posts made, calls booked", "career", "sk-sales", "easy", "weekly", 10, ""]
+  ].forEach(function (x) {
+    if (S.quests.some(function (q) { return q.title === x[0] && q.status !== "archived"; })) return;
+    var q = { id: "q-" + G.uid(), title: x[0], domain: x[1], skill: x[2], diff: x[3], repeat: x[4], min: x[5], status: "active", created: now };
+    if (x[6]) q.startsOn = x[6];
+    S.quests.push(q);
+  });
+  return true;
+}
+
+/* The main quest's guide: the plan from Dec 2026, kept on the Missions page. */
+var GUIDE = [
+  ["The offer: Starter Static Sprint", ["A one-page research note", "3 different angles, with 1 recommended", "A headline, copy and call to action for each", "3 static ads", "1 revision round", "Delivered in 7 days", "Price: about $350–$600 for US/UK brands, about ₦80,000–₦150,000 for Nigerian brands. Always take a 50% deposit first."]],
+  ["Who I'm looking for", ["Beauty brands, mostly in the US and UK. Nigerian brands are extra practice and a small backup.", "Try haircare, skincare and body care. Later, keep the one I enjoy most and that replies most.", "A brand counts if all 4 are true: it's running ads right now, it has fewer than about 50,000 followers, it has its own online shop, and I can find a way to contact it.", "A brand is small if it has 1–20 ads running. Skip big ones like The Body Shop."]],
+  ["Search tricks", ["Meta Ad Library: set the country to US or UK, put phrases in quotes (like \"lip oil\") and press Enter. Don't click the Pages list.", "Google: site:myshopify.com \"body butter\". Add words like \"handmade\" or \"small batch\".", "Save beauty ads in my Instagram feed, so Instagram shows me more of them."]],
+  ["The 45-minute research", ["The product (10 min)", "Their current ads (10 min)", "Customer words from reviews (15 min)", "The gap their ads miss (5 min)", "One angle sentence (5 min)"]],
+  ["What makes me different", ["I show the full thinking behind every ad.", "I pull ideas from customer reviews.", "I sell 3 different angles, not 3 resizes. Meta now prefers different ideas over many copies of one ad."]],
+  ["Game rules", ["One offer and one platform for 30 days.", "Set a timer for everything.", "If it's 80% done, post it.", "Send my 5 messages before I make any new content.", "No new research documents until I've sent 50 messages.", "Every Sunday, count 3 things: messages sent, posts made, calls booked.", "Honesty rule: no fake clients, no made-up results, no sales promises. My 4–12% CTR came from sports ads, and I say so."]]
+];
+function guideHtml() {
+  return '<details class="panel guide"><summary><span class="label">Main quest guide</span><span class="m-title" style="font-size:20px">How I land my first beauty client</span></summary>' +
+    GUIDE.map(function (g) { return '<h3>' + esc(g[0]) + '</h3><ul>' + g[1].map(function (t) { return '<li>' + esc(t) + '</li>'; }).join("") + '</ul>'; }).join("") + '</details>';
+}
+
 var REPEAT = { once: "One time", daily: "Every day", weekly: "Every week" };
 var tab = "home", qStatus = "active", qDomain = "all", editing = null, confirmReward = null, busy = false;
 
@@ -248,7 +311,7 @@ var I = {
     '<section class="panel" aria-labelledby="pl-h"><div class="ph"><h2 id="pl-h">Your week</h2><span class="meta">Tap to switch a day on or off</span></div><div id="pl-rows"></div></section>' +
     '<section class="panel"><div class="ph"><h2>How the week works</h2></div><div id="pl-notes" class="muted" style="font-size:14px;display:flex;flex-direction:column;gap:8px"></div></section>');
   var igbo = mk("v-igbo", "Igbo", '<div class="col" id="c-igbo"></div>');
-  var jp = mk("v-japanese", "Japanese", '<div class="col" id="c-japanese"></div>');
+  var jp = mk("v-french", "French", '<div class="col" id="c-french"></div>');
   var learn = mk("v-learn", "Learning", '<div class="col" id="c-learn"></div>');
   sec.after(plan); plan.after(igbo); igbo.after(jp); jp.after(learn);
   sec.before(plan);
@@ -267,8 +330,8 @@ var I = {
     return '<button class="tab" data-group="' + g[0] + '"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + ICON[g[0]] + '</svg>' + g[1] + '</button>';
   }).join("");
 })();
-var VIEWS = ["home", "quests", "missions", "pitches", "plan", "learn", "train", "igbo", "japanese", "character", "rewards"];
-var GROUPS = { home: [["home", "Home"]], quests: [["quests", "Quest board"], ["missions", "Missions"], ["pitches", "Pitches"]], grow: [["plan", "This week"], ["learn", "Learning"], ["train", "Train"], ["igbo", "Igbo"], ["japanese", "Japanese"]], me: [["character", "Character"], ["rewards", "Rewards"]] };
+var VIEWS = ["home", "quests", "missions", "pitches", "plan", "learn", "train", "igbo", "french", "character", "rewards"];
+var GROUPS = { home: [["home", "Home"]], quests: [["quests", "Quest board"], ["missions", "Missions"], ["pitches", "Pitches"]], grow: [["plan", "This week"], ["learn", "Learning"], ["train", "Train"], ["igbo", "Igbo"], ["french", "French"]], me: [["character", "Character"], ["rewards", "Rewards"]] };
 var lastInGroup = { home: "home", quests: "quests", grow: "plan", me: "character" };
 function groupOf(v) { for (var g in GROUPS) if (GROUPS[g].some(function (x) { return x[0] === v; })) return g; return "home"; }
 var openWeek = {};
@@ -277,7 +340,7 @@ function opts(list, val) { return list.map(function (o) { return '<option value=
 function domainOpts(v) { return opts(G.DOMAINS.map(function (d) { return [d.id, d.name]; }), v); }
 function diffOpts(v) { return opts(G.DIFFS.map(function (d) { return [d.id, d.name + " · " + G.questXp(S, { diff: d.id }) + " XP"]; }), v); }
 function skillOpts(v, domain) {
-  var l = [["", "No skill"]].concat(S.skills.filter(function (k) { return !domain || k.domain === domain; }).map(function (k) { return [k.id, k.name]; }));
+  var l = [["", "No skill"]].concat(S.skills.filter(function (k) { return (!k.retired || k.id === v) && (!domain || k.domain === domain); }).map(function (k) { return [k.id, k.name]; }));
   return opts(l, v);
 }
 function missionOpts(v) { return opts([["", "No mission"]].concat(S.missions.filter(function (m) { return m.status !== "archived"; }).map(function (m) { return [m.id, m.title]; })), v); }
@@ -338,7 +401,8 @@ function questRow(q, o) {
     '<span class="xp">+' + G.questXp(S, q) + ' XP</span>' +
     (q.boss ? '<span class="tag" style="--c:#e88466">Weekly boss</span>' : (q.repeat !== "once" ? '<span>' + REPEAT[q.repeat] + '</span>' : '')) +
     (sk ? '<span>' + esc(sk.name) + '</span>' : '') +
-    (q.min && !done && q.status === "active" ? '<button class="linkish" data-start="' + q.id + '">' + I.play + ' Start ' + q.min + ' min</button>' : '') +
+    (G.waiting(q, now) ? '<span>Starts ' + new Date(q.startsOn + "T12:00:00").toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" }) + '</span>' :
+      (q.min && !done && q.status === "active" ? '<button class="linkish" data-start="' + q.id + '">' + I.play + ' Start ' + q.min + ' min</button>' : '')) +
     '</div></div><div class="q-act">';
   if (o.board && q.status !== "archived") {
     h += '<button class="ibtn" data-pin="' + q.id + '" aria-pressed="' + pinned + '" aria-label="' + (pinned ? "Unpin from tonight" : "Pin to tonight") + '">' + (pinned ? I.starOn : I.star) + '</button>' +
@@ -439,6 +503,7 @@ function renderQuests() {
 }
 
 function renderMissions() {
+  if (!$("m-guide")) { var gd = document.createElement("div"); gd.id = "m-guide"; gd.innerHTML = guideHtml(); $("mlist").before(gd); }
   var ms = S.missions.filter(function (m) { return m.status !== "archived"; }).sort(function (a, b) { return (b.main ? 1 : 0) - (a.main ? 1 : 0) || (a.status === "done") - (b.status === "done"); });
   $("mlist").innerHTML = ms.length ? ms.map(function (m) {
     var p = G.missionProgress(S, m.id), qs = G.missionQuests(S, m.id), next = qs.findIndex(function (q) { return q.repeat === "once" && q.status === "active"; });
@@ -495,7 +560,7 @@ function rest(sec) {
 }
 
 
-var DAYN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], PLANC = { train: "#e88466", igbo: "#b7a2e6", japanese: "#7fc8c2" };
+var DAYN = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"], PLANC = { train: "#e88466", igbo: "#b7a2e6", french: "#7fc8c2" };
 function dayMinutes(items) { return G.questMinutes(S) + items.reduce(function (a, k) { return a + G.PLAN_ITEMS[k].minutes; }, 0); }
 function renderPlan() {
   var now = new Date(), order = [1, 2, 3, 4, 5, 6, 0];
@@ -510,18 +575,18 @@ function renderPlan() {
   $("pl-notes").innerHTML = [
     "Every night: your quest hour (" + qm + " min). The minutes on each day add training and languages on top.",
     "Igbo is your main language: 20 minutes in the evening, 4 lessons and 1 family talk a week.",
-    "Japanese is light: 10 minutes in the morning, 3 times a week, so it never pushes Igbo out.",
+    "French is your second language: 20 minutes in the morning, 3 times a week, so it never pushes Igbo out.",
     "Training is " + G.PLAN_ITEMS.train.minutes + " minutes after work. Keep a rest day between workouts.",
     "Sunday is for rest and your weekly boss. Missing a day never takes XP away.",
     "Days over 150 minutes turn orange. That is a lot after a full work day, so move something if it feels heavy."
   ].map(function (t) { return '<span>' + esc(t) + '</span>'; }).join("");
 }
-function courseIcon(lang) { return lang === "igbo" ? "Ig" : "日"; }
+function courseIcon(lang) { return lang === "igbo" ? "Ig" : "Fr"; }
 function renderCourse(lang) {
   var c = G.COURSES[lang], p = G.courseProgress(S, lang), col = PLANC[lang];
   if (openWeek[lang] === undefined) openWeek[lang] = p.next ? p.next.w : 0;
   var head = '<section class="panel" style="--c:' + col + '"><div class="course-head"><div class="q-icon" style="width:48px;height:48px;font-size:16px">' + courseIcon(lang) + '</div>' +
-    '<div style="flex:1;min-width:0"><div class="label">' + (lang === "igbo" ? "Main language" : "Light language") + '</div><div class="m-title">' + esc(c.name) + '</div></div>' +
+    '<div style="flex:1;min-width:0"><div class="label">' + (lang === "igbo" ? "Main language" : "Second language") + '</div><div class="m-title">' + esc(c.name) + '</div></div>' +
     '<span class="num" style="color:' + col + '">' + G.skillXp(S, c.skill) + ' XP</span></div>' +
     '<div class="bar"><i style="width:' + (p.pct * 100) + '%;background:' + col + '"></i></div><div class="bar-cap"><span class="num">' + p.done + '/' + p.total + ' lessons</span><span>+' + G.UNIT_BONUS + ' XP for each finished week</span></div>' +
     '<p class="muted" style="font-size:13px;margin:12px 0 0">' + esc(c.about) + '</p>' +
@@ -640,7 +705,8 @@ function renderPitches() {
   $("p-stats").innerHTML = [[sent, "Pitched"], [replies, "Replies"], [sent ? Math.round(replies / sent * 100) + "%" : "–", "Reply rate"], [won, "Clients won"]]
     .map(function (s) { return '<div class="pstat"><b>' + s[0] + '</b><small>' + s[1] + '</small></div>'; }).join("");
   $("p-due").textContent = due ? due + " follow-up" + (due === 1 ? "" : "s") + " due" : "";
-  $("p-goal").textContent = (sent < 10 ? "Mission step: send 10 pitches. You have sent " + sent + " of 10. " : "You have passed 10 pitches. Keep going until one says yes. ") +
+  var today5 = list.filter(function (p) { return p.pitchedAt === G.dkey(); }).length;
+  $("p-goal").textContent = "Today: " + Math.min(today5, 5) + " of 5 messages" + (today5 > 5 ? " (+" + (today5 - 5) + " extra)" : "") + ". In total: " + sent + " sent, aim for 70–100. " +
     "If a brand is quiet after 3 days, send one short, friendly follow-up. The app reminds you on Home.";
   var F = [["all", "All"], ["idea", "To pitch"], ["pitched", "Waiting"], ["talking", "Replied"], ["won", "Won"], ["closed", "Closed"]];
   $("p-filter").innerHTML = F.map(function (f) { return '<button data-pfilter="' + f[0] + '" aria-pressed="' + (pFilter === f[0]) + '">' + f[1] + '</button>'; }).join("");
@@ -710,9 +776,10 @@ function renderCharacter() {
   $("areas").innerHTML = G.DOMAINS.map(function (d, i) {
     var x = vals[i]; return '<div class="area" style="--c:' + d.color + '"><span class="attr">' + d.attr + ' · Lv ' + (Math.floor(x / 100) + 1) + '</span><b>' + esc(d.name) + '</b><span class="num muted" style="font-size:12px">' + x + ' XP</span><div class="mini"><i style="width:' + (x % 100) + '%"></i></div></div>';
   }).join("");
-  $("skills").innerHTML = S.skills.length ? S.skills.map(function (k) {
+  var showSkills = S.skills.filter(function (k) { return !k.retired || G.skillXp(S, k.id) > 0; });
+  $("skills").innerHTML = showSkills.length ? showSkills.map(function (k) {
     var x = G.skillXp(S, k.id), d = DOM[k.domain] || DOM.career;
-    return '<div class="skill" style="--c:' + d.color + '"><div style="min-width:0"><b>' + esc(k.name) + '</b> <span class="tag">' + esc(d.attr) + '</span><div class="mini"><i style="width:' + (x % 100) + '%"></i></div></div>' +
+    return '<div class="skill" style="--c:' + d.color + '"><div style="min-width:0"><b>' + esc(k.name) + (k.retired ? ' <span class="muted" style="font-weight:400">(past)</span>' : '') + '</b> <span class="tag">' + esc(d.attr) + '</span><div class="mini"><i style="width:' + (x % 100) + '%"></i></div></div>' +
       '<span class="num" style="color:' + d.color + '">Lv ' + (Math.floor(x / 100) + 1) + ' · ' + x + '</span><button class="ibtn" data-delskill="' + k.id + '" aria-label="Remove skill ' + esc(k.name) + '">' + I.box + '</button></div>';
   }).join("") : '<div class="empty">No skills yet.</div>';
   var a = G.achievements(S), topLv = Math.max.apply(null, lvls());
@@ -757,7 +824,7 @@ function render() {
   else if (tab === "train") renderTrain();
   else if (tab === "plan") renderPlan();
   else if (tab === "learn") { if (window.Learn) window.Learn.render(); }
-  else if (tab === "igbo" || tab === "japanese") renderCourse(tab);
+  else if (tab === "igbo" || tab === "french") renderCourse(tab);
   else if (tab === "character") renderCharacter();
   else if (tab === "rewards") renderRewards();
 }
@@ -1151,7 +1218,7 @@ var CAT_LINES = [
   "Tip: look at one ad today and ask, 'Who is this for?'", "Tip: put your best piece first in your portfolio.",
   "Tip: follow up once. Most replies come after the second message.", "Tip: write your price down before the call, so you don't shrink it.",
   "Tip: say one new Igbo word out loud today. Then use it on someone.", "Tip: in Igbo, the tone changes the meaning. Check it on Nkọwa okwu.",
-  "Tip: write your name in katakana. メイ. You're welcome.", "Tip: drink some water. Cats know these things.",
+  "Tip: say 'bonsoir' to someone tonight. Bonus points for the accent.", "Tip: drink some water. Cats know these things.",
   "Tip: during push-ups, keep your body in one straight line.", "Tip: slow reps build more strength than fast ones.",
   "Tip: if a quest feels too big, split it into a tiny one.", "Tip: pick 3 quests for today. Not 10. Three.",
   "Mrrp. I believe in you. Also, I'm hungry.", "I'd help, but I don't have thumbs.", "Have you tried turning it off and napping?",
@@ -1221,7 +1288,7 @@ function msg(t, k) { var m = $("g-msg"); m.textContent = t; m.className = "msg" 
 function showApp() {
   $("gate").hidden = true; $("app").hidden = false;
   $("qa-domain").innerHTML = domainOpts("career"); $("qa-diff").innerHTML = diffOpts("easy"); $("sk-domain").innerHTML = domainOpts("learning");
-  var fixed = tracksFix(); if (questsFix()) fixed = true; if (fixed) save();
+  var fixed = tracksFix(); if (questsFix()) fixed = true; if (beautyFix()) fixed = true; if (fixed) save();
   render(); build(); if (reduce) draw(0);
 }
 function showGate(note) {
@@ -1240,7 +1307,7 @@ function loadState() {
   });
 }
 function boot() {
-  var h = (location.hash || "").slice(1); if (VIEWS.indexOf(h) >= 0) tab = h;
+  var h = (location.hash || "").slice(1); if (h === "japanese") h = "french"; if (VIEWS.indexOf(h) >= 0) tab = h;
   loadState().then(function (ok) { if (ok) showApp(); else showGate(""); }).catch(function () {
     var local = loadLocal();
     if (local) { S = G.load(local); showApp(); setSave("Offline. Showing your last save."); }

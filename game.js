@@ -41,10 +41,10 @@
         { id: "sk-words", name: "Words", domain: "learning" },
         { id: "sk-cali", name: "Calisthenics", domain: "health" },
         { id: "sk-igbo", name: "Igbo", domain: "learning" },
-        { id: "sk-jp", name: "Japanese", domain: "learning" }
+        { id: "sk-fr", name: "French", domain: "learning" }
       ],
       training: { level: "beginner" },
-      plan: { train: [1, 3, 5], igbo: [1, 2, 4, 5, 6], japanese: [2, 3, 6] },
+      plan: { train: [1, 3, 5], igbo: [1, 2, 4, 5, 6], french: [2, 4, 6] },
       quests: [],
       missions: [{ id: mainId, title: "Land my first paying freelance client", main: true, status: "active", created: Date.now() }],
       rewards: [
@@ -88,10 +88,14 @@
     ["skills", "quests", "missions", "rewards", "ledger"].forEach(function (k) { if (!Array.isArray(o[k])) o[k] = []; });
     if (!o.days || typeof o.days !== "object") o.days = {};
     if (!o.training || typeof o.training !== "object") o.training = { level: "beginner" };
-    [["sk-cali", "Calisthenics", "health"], ["sk-igbo", "Igbo", "learning"], ["sk-jp", "Japanese", "learning"]].forEach(function (k) {
+    [["sk-cali", "Calisthenics", "health"], ["sk-igbo", "Igbo", "learning"], ["sk-fr", "French", "learning"]].forEach(function (k) {
       if (!o.skills.some(function (x) { return x.id === k[0]; })) o.skills.push({ id: k[0], name: k[1], domain: k[2] });
     });
-    if (!o.plan || typeof o.plan !== "object") o.plan = { train: [1, 3, 5], igbo: [1, 2, 4, 5, 6], japanese: [2, 3, 6] };
+    // Dec 2026: Japanese made way for French. Old Japanese XP stays in the history.
+    o.skills.forEach(function (k) { if (k.id === "sk-jp") k.retired = true; });
+    if (!o.plan || typeof o.plan !== "object") o.plan = defaultPlan();
+    if (o.plan.japanese) { if (!o.plan.french) o.plan.french = o.plan.japanese.slice(); delete o.plan.japanese; } // same days as before
+    if (!o.plan.french) o.plan.french = [2, 4, 6];
     return o;
   }
 
@@ -195,8 +199,10 @@
 
   /* ---------- days, featured quests, energy ---------- */
   function day(s, d) { var k = dkey(d); if (!s.days[k]) s.days[k] = { energy: "", featured: [] }; return s.days[k]; }
+  // A quest with startsOn (YYYY-MM-DD) waits on the board until that day.
+  function waiting(q, d) { return !!q.startsOn && q.startsOn > dkey(d); }
   function available(s, d) {
-    return s.quests.filter(function (q) { return q.status === "active" && !isDone(s, q, d); });
+    return s.quests.filter(function (q) { return q.status === "active" && !waiting(q, d) && !isDone(s, q, d); });
   }
   var ORDER = { tiny: 0, easy: 1, standard: 2, challenging: 3, major: 4 };
   // Suggestions are chosen once per day (and again if the energy changes), so a quest
@@ -206,7 +212,7 @@
     var picks = (dd.featured || []).map(byId).filter(function (q) { return q && q.status !== "archived"; });
     if (!Array.isArray(dd.auto) || dd.autoFor !== (dd.energy || "")) {
       var low = dd.energy === "low";
-      var rest = s.quests.filter(function (q) { return q.status === "active" && picks.indexOf(q) < 0 && !isDone(s, q, d); });
+      var rest = s.quests.filter(function (q) { return q.status === "active" && !waiting(q, d) && picks.indexOf(q) < 0 && !isDone(s, q, d); });
       rest.sort(function (a, b) {
         if (low) return ORDER[a.diff] - ORDER[b.diff];
         var da = a.repeat === "daily" ? 0 : 1, db = b.repeat === "daily" ? 0 : 1;
@@ -217,7 +223,7 @@
     var auto = dd.auto.map(byId).filter(function (q) { return q && q.status !== "archived" && picks.indexOf(q) < 0; });
     if (picks.length + auto.length < 3) { // top up if a suggestion was removed
       s.quests.forEach(function (q) {
-        if (picks.length + auto.length < 3 && q.status === "active" && picks.indexOf(q) < 0 && auto.indexOf(q) < 0 && !isDone(s, q, d)) auto.push(q);
+        if (picks.length + auto.length < 3 && q.status === "active" && !waiting(q, d) && picks.indexOf(q) < 0 && auto.indexOf(q) < 0 && !isDone(s, q, d)) auto.push(q);
       });
     }
     return picks.concat(auto).slice(0, 3).map(function (q) { return { q: q, picked: picks.indexOf(q) >= 0 }; });
@@ -264,8 +270,11 @@
       { id: "ig1", name: "Ndewo!", desc: "Finish your first Igbo lesson", got: lessons("igbo") >= 1 },
       { id: "ig5", name: "Halfway home", desc: "Finish 5 Igbo weeks", got: units("igbo") >= 5 },
       { id: "ig10", name: "Igbo course clear", desc: "Finish all 10 Igbo weeks", got: units("igbo") >= 10 },
-      { id: "jpk", name: "Katakana master", desc: "Finish Japanese weeks 1 to 3", got: [0, 1, 2].every(function (w) { return net(s, "unit:japanese:" + w, "xp") > 0; }) }
-    ];
+      { id: "fr1", name: "Bonjour!", desc: "Finish your first French lesson", got: lessons("french") >= 1 },
+      { id: "fr5", name: "Petit à petit", desc: "Finish 5 French weeks", got: units("french") >= 5 },
+      { id: "fr10", name: "French course clear", desc: "Finish all 10 French weeks", got: units("french") >= 10 }
+    ].concat([0, 1, 2].every(function (w) { return net(s, "unit:japanese:" + w, "xp") > 0; })
+      ? [{ id: "jpk", name: "Katakana master", desc: "Finished Japanese weeks 1 to 3", got: true }] : []);
   }
 
   /* ---------- calisthenics training ---------- */
@@ -370,8 +379,9 @@
     nkowa: ["Nkọwa okwu (Igbo dictionary with tones and audio)", "https://nkowaokwu.com/home"],
     elias: ["Harvard ELIAS Igbo course", "https://elias.fas.harvard.edu/languages"],
     tones: ["ELIAS Unit 2: Igbo sounds and tones", "https://elias.fas.harvard.edu/node/277"],
-    kata: ["Tofugu: learn katakana", "https://tofugu.com/japanese/learn-katakana"],
-    taekim: ["Tae Kim's guide to Japanese grammar", "https://guidetojapanese.org/learn/"]
+    wr: ["WordReference (French dictionary with sound)", "https://www.wordreference.com/fren/"],
+    tv5: ["TV5Monde: free French lessons by level", "https://apprendre.tv5monde.com/en"],
+    lawless: ["Lawless French: grammar explained simply", "https://www.lawlessfrench.com/"]
   };
   var FAMILY = "Talk with your family member for 15 minutes using this week's words. Ask how they say them in Anambra and in Owerri, and write the differences in your notebook.";
   var COURSES = {
@@ -441,50 +451,50 @@
           ["Family talk", FAMILY] ] }
       ]
     },
-    japanese: {
-      name: "Japanese", skill: "sk-jp", diff: "easy", famDiff: "easy", minutes: 10, links: ["kata", "taekim"],
-      about: "Light track, about 10 minutes, 3 times a week. You know hiragana, so this starts with katakana.",
+    french: {
+      name: "French", skill: "sk-fr", diff: "easy", famDiff: "easy", minutes: 20, links: ["wr", "tv5", "lawless"],
+      about: "Second language: 20 minutes, 3 times a week. You know a little already, so week 1 is a quick check and the sounds. Say everything out loud, and check new words on WordReference, which plays the sound.",
       weeks: [
-        { t: "Katakana part 1", l: [
-          ["ア to コ", "Learn ア イ ウ エ オ and カ キ ク ケ コ with the Tofugu guide."],
-          ["サ to ト", "Learn サ シ ス セ ソ and タ チ ツ テ ト. Watch out: シ and ツ look alike."],
-          ["Review", "Write all 20 from memory, then check."] ] },
-        { t: "Katakana part 2", l: [
-          ["ナ to ホ", "Learn ナ ニ ヌ ネ ノ and ハ ヒ フ ヘ ホ."],
-          ["マ to ン", "Learn マ ミ ム メ モ, ヤ ユ ヨ, ラ リ ル レ ロ, ワ ヲ ン."],
-          ["Extra marks", "Learn ゛ and ゜ (ガ, パ), and the long line ー as in コーヒー (coffee)."] ] },
-        { t: "Read real words", l: [
-          ["Small letters", "Learn small ャ ュ ョ and small ッ, as in シャツ (shirt)."],
-          ["Loanwords", "Read 10 katakana words like テレビ, パン, ゲーム and guess the English word."],
-          ["Your name", "Write your name in katakana: メイ (Mae)."] ] },
-        { t: "Greetings", l: [
-          ["Daily greetings", "おはよう ございます (good morning), こんにちは (hello), こんばんは (good evening)."],
-          ["Polite words", "ありがとう ございます (thank you), すみません (excuse me / sorry), おやすみなさい (good night)."],
-          ["Say them all", "Say each greeting out loud 5 times, then use one today."] ] },
+        { t: "What you know, and the sounds", l: [
+          ["Check what you know", "Write down every French word and phrase you already know. Look each one up on WordReference and press the sound button. Fix any spelling."],
+          ["Tricky sounds", "Practise 3 sounds: the French r (from the back of the throat), the u in 'tu' (round your lips and say 'ee'), and the nasal sounds in 'bon', 'vin' and 'blanc'."],
+          ["Silent letters", "The last letter is often silent: petit, grand, beaucoup. But in 'les amis' the s joins the next word: 'lay-zah-mee'. Read 10 words out loud."] ] },
+        { t: "Greetings and being polite", l: [
+          ["Hello and goodbye", "Bonjour (hello, in the day), bonsoir (good evening), salut (hi, with friends), au revoir (goodbye), bonne nuit (good night)."],
+          ["How are you, and tu or vous", "Comment ça va ? Ça va bien, merci. Et toi ? Use tu with friends and family. Use vous with strangers, older people and at work."],
+          ["Polite words", "S'il vous plaît (please), merci (thank you), de rien (you're welcome), excusez-moi (excuse me), pardon (sorry). Use 3 of them out loud today."] ] },
         { t: "Introduce yourself", l: [
-          ["はじめまして", "はじめまして。わたしは メイ です。よろしく おねがいします。 (Nice to meet you. I am Mae.)"],
-          ["X は Y です", "Learn the basic sentence: A は B です (A is B). Read Tae Kim's first grammar pages."],
-          ["Questions with か", "Add か at the end to ask: がくせい ですか? (Are you a student?)"] ] },
-        { t: "This, that and numbers", l: [
-          ["これ それ あれ", "これ (this, near me), それ (that, near you), あれ (that, over there)."],
-          ["Owning things with の", "わたしの ほん (my book). の joins two nouns."],
-          ["Numbers 1 to 10", "いち に さん よん ご ろく なな はち きゅう じゅう."] ] },
-        { t: "Numbers, time and money", l: [
-          ["Up to 100", "Build 11 to 99 from what you know: じゅういち (11), にじゅう (20)."],
-          ["Telling time", "〜じ for hours: さんじ (3 o'clock). Learn the odd ones: よじ (4), くじ (9)."],
-          ["Prices", "〜えん for yen: ひゃくえん (100 yen). Ask いくら ですか? (How much is it?)"] ] },
-        { t: "First verbs", l: [
-          ["Polite verbs", "Learn the ます form: いきます (go), たべます (eat), のみます (drink), みます (watch)."],
-          ["Saying no", "Change ます to ません: たべません (I don't eat)."],
-          ["Past tense", "Change ます to ました: たべました (I ate)."] ] },
-        { t: "Small words that join sentences", l: [
-          ["を", "Marks what you act on: パンを たべます (I eat bread)."],
-          ["に and へ", "Show where you are going or a time: がっこうに いきます."],
-          ["で", "Shows where something happens: うちで たべます (I eat at home)."] ] },
-        { t: "Describing and review", l: [
-          ["Describing words", "い words like たかい (expensive) and な words like しずか (quiet). Learn すき (like) and きらい (dislike)."],
-          ["First kanji", "Learn the days of the week kanji: 日 月 火 水 木 金 土."],
-          ["Write about you", "Write 5 sentences about yourself and your day. Read them out loud."] ] }
+          ["Name, city, country", "Je m'appelle Mae. J'habite à Lagos. Je suis nigériane. (A woman says nigériane, a man says nigérian.)"],
+          ["The verb être (to be)", "je suis, tu es, il/elle est, nous sommes, vous êtes, ils/elles sont. Say it 3 times. Then: Je suis designer."],
+          ["Write your intro", "Write 5 sentences about yourself in French. Read them out loud 3 times. Record one voice note."] ] },
+        { t: "Numbers, age and dates", l: [
+          ["0 to 20", "zéro, un, deux, trois, quatre, cinq, six, sept, huit, neuf, dix, onze, douze, treize, quatorze, quinze, seize, dix-sept, dix-huit, dix-neuf, vingt."],
+          ["21 to 100", "trente (30), quarante (40), cinquante (50), soixante (60). Then the odd ones: soixante-dix (70), quatre-vingts (80), quatre-vingt-dix (90), cent (100)."],
+          ["Age and dates", "The verb avoir (to have): j'ai, tu as, il a. Age uses avoir: J'ai 25 ans. Learn the days (lundi to dimanche) and months, and say today's date."] ] },
+        { t: "le, la and les", l: [
+          ["Every noun has a gender", "Each noun is masculine or feminine: le livre (the book), la table (the table), l'eau (the water), les livres (the books). Always learn a new word with le or la."],
+          ["a and some", "un (a, masculine), une (a, feminine), des (some): un café, une pomme, des amis."],
+          ["Label your room", "Write 10 things in your room with le or la, like la porte and le lit. Say them out loud."] ] },
+        { t: "Everyday verbs", l: [
+          ["Regular -er verbs", "parler (to speak): je parle, tu parles, il parle, nous parlons, vous parlez, ils parlent. Most French verbs work like this."],
+          ["10 useful verbs", "aimer (like), travailler (work), habiter (live), manger (eat), regarder (watch), écouter (listen), chercher (look for), acheter (buy), commencer (start), étudier (study)."],
+          ["Saying no", "Put ne ... pas around the verb: Je ne parle pas espagnol. Before a vowel, ne becomes n': Je n'aime pas le café."] ] },
+        { t: "Asking questions", l: [
+          ["Easy questions", "Raise your voice at the end (Tu parles anglais ?), or start with est-ce que: Est-ce que tu parles anglais ?"],
+          ["Question words", "qui (who), qu'est-ce que (what), où (where), quand (when), comment (how), pourquoi (why), combien (how much)."],
+          ["Ask and answer", "Write 5 questions you would ask a new friend. Then answer them about yourself, out loud."] ] },
+        { t: "Café and shopping", l: [
+          ["Ordering", "Je voudrais un café, s'il vous plaît (I would like a coffee, please). L'addition, s'il vous plaît (the bill, please)."],
+          ["Prices", "C'est combien ? (How much is it?) Prices are in euros and centimes: trois euros cinquante."],
+          ["Café role-play", "Act out ordering a drink and a snack, asking the price and paying. Record it as a voice note."] ] },
+        { t: "Going places: aller and faire", l: [
+          ["aller (to go)", "je vais, tu vas, il va, nous allons, vous allez, ils vont. à + le becomes au: je vais au marché, je vais à la plage."],
+          ["faire (to do, to make)", "je fais, tu fais, il fait, nous faisons, vous faites, ils font. Weather uses it: il fait chaud (it's hot), il fait froid (it's cold). Also: il pleut (it's raining)."],
+          ["Talking about tomorrow", "aller + a verb = going to: Je vais travailler demain. Say 3 things you are going to do this week."] ] },
+        { t: "Review and a real conversation", l: [
+          ["Review weeks 1 to 5", "Go through your notes. Say every word and sentence out loud. Mark the ones you forget."],
+          ["Review weeks 6 to 9", "Do the same for the newer weeks. Do one A1 exercise on TV5Monde."],
+          ["2-minute voice note", "Record 2 minutes in French only: who you are, your day, and your plans for tomorrow. Listen back and note 3 things to fix."] ] }
       ]
     }
   };
@@ -536,15 +546,15 @@
   var PLAN_ITEMS = {
     train: { name: "Training", when: "After work", minutes: 35 },
     igbo: { name: "Igbo", when: "Evening", minutes: 20 },
-    japanese: { name: "Japanese", when: "Morning", minutes: 10 }
+    french: { name: "French", when: "Morning", minutes: 20 }
   };
-  function defaultPlan() { return { train: [1, 3, 5], igbo: [1, 2, 4, 5, 6], japanese: [2, 3, 6] }; }
+  function defaultPlan() { return { train: [1, 3, 5], igbo: [1, 2, 4, 5, 6], french: [2, 4, 6] }; }
   function planFor(s, d) {
     var wd = new Date(d).getDay(), p = s.plan || defaultPlan();
     return Object.keys(PLAN_ITEMS).filter(function (k) { return (p[k] || []).indexOf(wd) >= 0; });
   }
   function questMinutes(s) {
-    return s.quests.filter(function (q) { return q.status === "active" && q.repeat === "daily"; }).reduce(function (a, q) { return a + (+q.min || 0); }, 0);
+    return s.quests.filter(function (q) { return q.status === "active" && q.repeat === "daily" && !waiting(q); }).reduce(function (a, q) { return a + (+q.min || 0); }, 0);
   }
 
   var Game = {
@@ -558,7 +568,7 @@
     questXp: questXp, periodKey: periodKey, isDone: isDone, complete: complete, undo: undo,
     missionQuests: missionQuests, missionProgress: missionProgress, missionCheck: missionCheck,
     redeem: redeem, unredeem: unredeem, redemptions: redemptions,
-    day: day, available: available, featured: featured, toggleFeature: toggleFeature, dayCount: dayCount, achievements: achievements
+    day: day, available: available, waiting: waiting, featured: featured, toggleFeature: toggleFeature, dayCount: dayCount, achievements: achievements
   };
   if (typeof module !== "undefined" && module.exports) module.exports = Game; else root.Game = Game;
 })(this);
